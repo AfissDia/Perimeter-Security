@@ -14,6 +14,20 @@ AtlasCloud est une scale-up SaaS B2B de 250 salariés, en croissance de 60 % par
 
 ## 2. Périmètre, équipements et adressage
 
+Le schéma ci-dessous présente les principales fonctions du laboratoire et le chemin de collecte vers Wazuh. Il rapproche deux phases de tests qui n’ont pas toutes été exécutées en même temps.
+
+```mermaid
+flowchart LR
+    Client[Windows et utilisateurs NetBird] -->|TCP 8080 autorisé| WAF[WAF ModSecurity]
+    PF[pfSense / Suricata] --- LAN[LAN SOC-NET]
+    LAN --- Ubuntu[Ubuntu 192.168.100.10]
+    Ubuntu --> WAF
+    WAF -->|proxy HTTP| Juice[Juice Shop :3000]
+    Ubuntu -->|journaux Docker, agent 001| Wazuh[Wazuh 192.168.100.20]
+    Wazuh --> UI[Threat Hunting / règle 100501]
+```
+
+
 | Élément | Rôle | Réseau et ressources | Phase |
 |---|---|---|---|
 | pfSense CE 2.9.0 | NAT/filtrage + Suricata ET Open | WAN NAT ; LAN `192.168.100.1/24` ; 4 Gio | IDS/IPS |
@@ -70,7 +84,11 @@ nmap -sS -Pn -p 21,22,53,80,443 192.168.100.1
 
 Dans `Services → Suricata → Alerts`, les alertes ICMP puis les événements **DROP** sont visibles pour `192.168.100.10 → 192.168.100.1`. Le ping a échoué pendant le test de blocage. Un scan réseau a également été réalisé ; aucune prétention de blocage exhaustif des signatures ET Open n'est faite.
 
-**Preuves :** [alertes IDS](evidence/suricata-ids-icmp.png) et [événements DROP en IPS](evidence/suricata-ips-drop.png). **Non démontré :** arrivée d’un événement Suricata dans Wazuh.
+**Preuves :** [alertes IDS](evidence/suricata-ids-icmp.png) et [événements DROP en IPS](evidence/suricata-ips-drop.png).
+
+![Suricata : alerte ICMP en mode IDS](evidence/suricata-ids-icmp.png)
+
+![Suricata : événements DROP en mode IPS](evidence/suricata-ips-drop.png) **Non démontré :** arrivée d’un événement Suricata dans Wazuh.
 
 ## 5. Protection Web — Nginx, ModSecurity et OWASP CRS
 
@@ -109,6 +127,12 @@ curl -s -o /dev/null -w 'HTTP %{http_code}\n' \
 
 ModSecurity **3.0.17** et OWASP CRS **4.30.0** figuraient dans le journal. Le code HTTP 403 est cohérent avec la décision de blocage. La requête est un test contrôlé, pas la preuve de protection contre toutes les injections SQL.
 
+Les captures ci-dessous montrent le test HTTP et le refus de la requête SQLi.
+
+![Tests HTTP 200 et 403](evidence/waf-tests-http-200-403.png)
+
+![Page HTTP 403 renvoyée par Nginx](evidence/waf-blocage-http-403.png)
+
 ### 5.4 Journal d'audit
 
 ```bash
@@ -139,6 +163,12 @@ Test-NetConnection 100.76.144.250 -Port 22
 ```
 
 Avec la politique active, HTTP **200** était reçu sur 8080 et TCP **22** échouait. La désactivation temporaire de `P5-Allow-WAF` faisait expirer la requête HTTP ; sa réactivation restaurait l'accès.
+
+Les deux contrôles réseau sont documentés par les captures suivantes.
+
+![NetBird : connexion HTTP 200 sur le port 8080](evidence/netbird-acces-http-8080.png)
+
+![NetBird : connexion TCP 22 refusée](evidence/netbird-refus-ssh-22.png)
 
 ### 6.4 Limites
 Le déploiement a utilisé la gestion NetBird externe. Lorsque pfSense a été arrêté, Ubuntu ne pouvait plus joindre la gestion distante et NetBird indiquait `Management: Disconnected` avec `NetBird IP: N/A`. La **cible conforme au cahier des charges** devrait utiliser un plan de contrôle entièrement local de type **Headscale + client Tailscale**, un fournisseur d'identité local **Authelia**, ainsi qu'un relais local si nécessaire. Ces composants n'ont pas été validés dans le PoC.
@@ -183,6 +213,8 @@ sudo systemctl enable --now wazuh-agent
 
 **Résultat :** l'agent `001 / p5-client-01 / 192.168.100.10` était visible `Active`.
 
+![Agent Ubuntu actif dans Wazuh](evidence/wazuh-agent-actif.png)
+
 ### 7.5 Collecte JSON Docker
 
 ```bash
@@ -198,7 +230,7 @@ Le fichier Docker `...-json.log` a été référencé dans `/var/ossec/etc/ossec
 </localfile>
 ```
 
-La ligne `wazuh-logcollector: INFO: (1950): Analyzing file: '...-json.log'` confirmait sa surveillance. Le chemin dépend de l'identifiant du conteneur ; le dépôt fournit un outil de mise à jour contrôlée et recommande une collecte durable sur chemins stables en production.
+La ligne `wazuh-logcollector: INFO: (1950): Analyzing file: '...-json.log'` confirmait sa surveillance. Le chemin dépend de l'identifiant du conteneur ; le dépôt fournit une commande pour retrouver le chemin courant du fichier et recommande une collecte durable sur un chemin stable en production.
 
 ### 7.6 Règle SOC spécifique
 Sur le serveur Wazuh, fichier `/var/ossec/etc/rules/local_rules.xml` :
@@ -220,6 +252,8 @@ Après rechargement du Manager et nouvelle requête SQLi, `alerts.json` contenai
 ```
 
 La capture finale montre **deux** alertes de cette règle, dont le 1er novembre 2026 à **11:37:15** et **12:36:48** (horaires affichés par le Dashboard), avec le niveau **10**. La preuve finale se trouve dans [evidence/wazuh-threat-hunting-100501.png](evidence/wazuh-threat-hunting-100501.png).
+
+![Deux alertes SQLi de niveau 10 dans Wazuh Threat Hunting](evidence/wazuh-threat-hunting-100501.png)
 
 **Limite de la règle :** elle cherche le motif `942100` dans un champ texte, sans validation sémantique du JSON ModSecurity imbriqué ; acceptable pour un PoC ciblé, trop permissive pour une exploitation de production. Ajouter un décodeur adapté, l'identifiant de la source et une corrélation temporelle avant tout usage opérationnel.
 
