@@ -1,0 +1,7 @@
+# Exemple facultatif. Remplacer l'adresse par celle du peer réellement connecté.
+# Vérifier le résultat final avec : docker compose -f compose.yaml -f compose.netbird.override.example.yaml config
+# La liste de ports peut être fusionnée avec les ports déjà définis par Compose.
+services:
+  waf:
+    ports:
+      - "100.76.144.250:8080:8080"

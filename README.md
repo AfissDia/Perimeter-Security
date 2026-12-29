@@ -1,73 +1,70 @@
-# Projet 5 - Refonte de la sécurité périmétrique | AtlasCloud
+﻿# AtlasCloud : s├®curit├® p├®rim├®trique
 
-![Statut](https://img.shields.io/badge/PoC-valid%C3%A9-brightgreen) ![Licence](https://img.shields.io/badge/licence-MIT-blue)
+Projet de groupe r├®alis├® ├á La Plateforme_ en octobre et novembre 2026. Le sujet porte sur la refonte de la s├®curit├® p├®rim├®trique dÔÇÖune entreprise SaaS fictive. JÔÇÖai particip├® ├á la mise en place dÔÇÖun laboratoire VirtualBox pour tester le filtrage r├®seau, la protection dÔÇÖune application Web, les acc├¿s distants et la supervision des alertes.
 
-**La Plateforme_ · Cybersécurité · soutenance du 2 novembre 2026**  
-**Contexte pédagogique :** AtlasCloud, scale-up SaaS B2B de 250 salariés, croissance de 60 %/an. Le SI initial comporte un SonicWall ancien, un VPN SSL historique, peu de segmentation et aucun WAF.
+## Environnement
 
-## Résumé exécutif
-Ce dépôt documente un PoC local de défense en profondeur avec **pfSense CE + Suricata**, **Nginx + ModSecurity + OWASP CRS**, **NetBird ZTNA** et **Wazuh 4.14.9**. La protection WAF a refusé une injection SQL (HTTP **403**, CRS **942100** / **949110**), et l'agent Ubuntu l'a transmise à Wazuh (règle locale **100501**, niveau **10**, visible dans Threat Hunting). Les tests IPS ICMP et de contrôle d'accès ZTNA ont également été validés séparément.
+| Composant | R├┤le | Configuration du laboratoire |
+| --- | --- | --- |
+| pfSense CE 2.9.0 | Pare-feu et routage ; Suricata IDS/IPS | LAN `192.168.100.1/24` |
+| Ubuntu Server | H├┤te Docker et agent Wazuh | `192.168.100.10/24` |
+| OWASP Juice Shop | Application Web de test | Port 3000, r├®seau Docker interne |
+| Nginx, ModSecurity, OWASP CRS | WAF plac├® devant Juice Shop | Port HTTP 8080 |
+| NetBird | Acc├¿s distant contr├┤l├® par groupe | Peer Ubuntu `100.76.144.250` lors des tests |
+| Wazuh 4.14.9 | Collecte, analyse et consultation des alertes | `192.168.100.20/24` |
 
-> **Portée :** PoC académique. Les composants ne sont pas tous restés actifs simultanément ; pfSense/Suricata et Wazuh ont été testés par phases à cause de la RAM du poste. Les alertes Suricata et NetBird n'ont **pas** été prouvées comme centralisées dans Wazuh. Le contrôle OIDC Authelia, Headscale autohébergé, la vidéo de démonstration et un audit trail multi-source intégral ne sont pas réalisés. L'usage d'un plan de gestion NetBird externe **s'écarte de la contrainte « pas de cloud » du sujet** : l'écart est explicite et la cible propose Headscale/Authelia locaux.
+Le laboratoire a fonctionn├® sur un poste disposant de 16 Go de RAM. Les essais pfSense/Suricata et Wazuh ont ├®t├® r├®alis├®s en phases distinctes pour rester dans les limites mat├®rielles.
 
-## Démarrage rapide
-1. Lire [rapport.md](rapport.md), [note-cadrage.md](docs/note-cadrage.md), [architecture-cible.md](docs/architecture-cible.md) et [tests.md](docs/tests.md).
-2. Recréer les deux conteneurs WAF/juice-shop sur un Ubuntu **dédié au lab** : `cd config/docker && docker compose -f compose.yaml up -d` (ou, si la distribution Compose est en cours, renommer en `compose.yaml`). Vérifier les paramètres et versions avant la mise en route : ce fichier est une **reconstruction basée sur les configurations connues, non un export original**.
-3. Test contrôlé : `bash scripts/test-waf.sh` (test uniquement sur `127.0.0.1:8080`).
-4. Pour les instructions pfSense, NetBird et Wazuh, voir [config/README.md](config/README.md). Ne pas copier les adresses de laboratoire vers un environnement de production.
+Les sch├®mas sont disponibles dans [`diagrams/`](diagrams/).
 
-## Architecture de laboratoire
+## Tests effectu├®s
 
-```mermaid
-flowchart TD
-  Windows[Windows — accès SSH / navigateur]
-  pf[pfSense CE 2.9.0\n192.168.100.1\nSuricata ET Open]
-  U[Ubuntu p5-client-01\n192.168.100.10]
-  WAF[Nginx / ModSecurity\nOWASP CRS 4.30.0]
-  JS[OWASP Juice Shop]
-  Agent[Agent Wazuh 4.14.9]
-  W[Wazuh Manager/Indexer/Dashboard\n192.168.100.20]
-  Windows -.->|ZTNA NetBird TCP 8080\npendant la phase ZTNA| WAF
-  pf <-->|SOC-NET, phase IDS/IPS| U
-  U --> WAF --> JS
-  U --> Agent -->|TCP 1514, phase SOC| W
-  Windows -->|SSH 2223, HTTPS 8443\nNAT VirtualBox| W
+| Sc├®nario | R├®sultat observ├® | Preuve |
+| --- | --- | --- |
+| D├®tection ICMP avec Suricata | Alerte sur la r├¿gle locale SID `1000001` | [Capture IDS](evidence/suricata-ids-icmp.png) |
+| Blocage ICMP avec Suricata en IPS | Ping refus├® apr├¿s activation du blocage | [Capture IPS](evidence/suricata-ips-drop.png) |
+| Acc├¿s normal ├á Juice Shop | HTTP `200` ├á travers le WAF | [Tests HTTP](evidence/waf-tests-http-200-403.png) |
+| Injection SQL de test | HTTP `403` ; r├¿gles CRS `942100` et `949110` | [Blocage 403](evidence/waf-blocage-http-403.png) |
+| Acc├¿s distant NetBird | TCP 8080 autoris├® ; SSH sur le tunnel non autoris├® ; acc├¿s r├®voqu├® en d├®sactivant la politique | [HTTP 8080](evidence/netbird-acces-http-8080.png) et [SSH 22](evidence/netbird-refus-ssh-22.png) |
+| D├®tection centralis├®e | Alerte Wazuh `100501`, niveau 10, li├®e ├á lÔÇÖagent Ubuntu | [Threat Hunting](evidence/wazuh-threat-hunting-100501.png) |
+
+Les commandes, configurations et r├®sultats sont expliqu├®s dans le [rapport technique](rapport.md). Les captures montrent les r├®sultats des tests ; le d├®tail des r├¿gles CRS `942100` et `949110` a ├®galement ├®t├® v├®rifi├® dans les journaux JSON ModSecurity, dont aucun export brut nÔÇÖest fourni dans ce dossier.
+
+## Utiliser le d├®p├┤t
+
+Les fichiers dans [`config/`](config/) documentent la configuration du PoC. Certains ont ├®t├® **reconstitu├®s ├á partir des manipulations** et ne sont pas encore des exports exacts des machines virtuelles, notamment `config/docker/compose.yaml` et la r├¿gle Suricata.
+
+Pour essayer la configuration reconstitu├®e sur un h├┤te Linux disposant de Docker et du plugin Compose (apr├¿s v├®rification des param├¿tres) :
+
+```bash
+cd config/docker
+docker compose config -q
+docker compose up -d
+docker compose ps
 ```
 
-**Note :** le graphe illustre les flux testés à des moments différents, pas une simultanéité garantie de toutes les VM. Schémas supplémentaires : [docs/diagrammes.md](docs/diagrammes.md) et [diagrams/](diagrams/).
+Depuis la racine du d├®p├┤t, sur le m├¬me h├┤te :
 
-## Résultats clés
+```bash
+bash scripts/test-waf.sh
+```
 
-| Contrôle | Scénario | Preuve | État |
-|---|---|---|---|
-| IDS Suricata | ICMP + scan nmap | Alertes SID 1000001 / scan | ✅ |
-| IPS Suricata | ICMP avec règle DROP | Alerte DROP + ping non abouti | ✅ |
-| WAF | Requête normale / SQLi | HTTP 200 / 403, 942100, 949110 | ✅ |
-| NetBird | Autoriser 8080, refuser 22, révoquer 8080 | Captures et tests TCP | ✅ (phase connectée) |
-| Wazuh | Inscription agent Ubuntu | ID 001 actif | ✅ |
-| SOC | Envoi de journal Docker WAF → alerte | 100501 niveau 10 dans Threat Hunting | ✅ |
-| Audit trail Suricata + NetBird dans Wazuh | 3 sources indépendantes | Non réalisé | ⏳ |
+Le script v├®rifie les r├®ponses HTTP 200 et 403. Juice Shop est volontairement vuln├®rable : ne pas exposer ce laboratoire sur Internet. Voir la [proc├®dure d├®taill├®e](docs/reproduction.md) et les [points restant ├á v├®rifier](docs/a-completer.md).
 
-## Organisation du dépôt
+## Contenu
 
-- `rapport.md` : rapport technique détaillé, chronologie, commandes, preuves et limites.
-- `docs/` : note de cadrage, architecture, risques, budget, roadmap, scénarios, dimensionnement, soutenance et écarts au cahier des charges.
-- `config/docker/compose.yaml` : configuration **reconstituée** et fonctionnelle à adapter.
-- `config/wazuh/` : exemples de collecte sur l'agent, règle locale et configuration réseau.
-- `config/suricata/` : règle ICMP de test ; paramètres interfaces à confirmer.
-- `scripts/` : tests locaux et sauvegarde de configuration, sans secrets.
-- `diagrams/` : diagrammes Mermaid C4-like sous forme de sources modifiables.
-- `evidence/` : captures fournies ; `evidence/README.md` indexe les preuves.
-- `presentation/` : soutenance modifiable et export PDF.
+- [`rapport.md`](rapport.md) : ├®tapes de r├®alisation, commandes et r├®sultats.
+- [`config/`](config/) : configurations de r├®f├®rence et exemples.
+- [`scripts/`](scripts/) : v├®rification du WAF et du d├®p├┤t.
+- [`diagrams/`](diagrams/) : sch├®mas Mermaid.
+- [`evidence/`](evidence/) : captures des tests.
+- [`docs/`](docs/) : reproduction, risques, architecture cible, plan de migration et budget ; [contr├┤les avant publication](docs/publication.md).
+- [`presentation/`](presentation/) : supports de pr├®sentation conserv├®s comme archives du projet.
 
-## Prérequis et limites matérielles
-- Poste Windows 16 Gio RAM, VirtualBox ; pfSense 4 Gio (phase pare-feu), Ubuntu initialement 3 puis 2 Gio ; Wazuh 8 puis 6 Gio (phase SOC). **Éviter de démarrer les trois VM ensemble.**
-- Windows C: descendait à environ 9 Gio libres : garder une marge, éviter les logs volumineux.
-- `SOC-NET` VirtualBox ; pour la phase SOC, Wazuh possède `eth0=192.168.100.20/24` et `eth1=NAT`.
-- La sortie Internet Ubuntu via pfSense ne fonctionne pas lorsque ce dernier est arrêté ; paquet Wazuh transféré via SCP depuis Windows.
+## Limites
 
-## Sécurité et publication
-Aucun mot de passe réel, clé privée, jeton NetBird, certificat privé ou export d'alertes contenant des secrets ne doit être commité. Les identifiants de démonstration de l'appliance Wazuh doivent être changés avant exposition réseau. Les IPs du dépôt sont des adresses de labo ; `100.76.144.250` est l'IP de test NetBird, non une passerelle publique.
+La centralisation **WAF ÔåÆ Wazuh** a ├®t├® valid├®e, mais pas celle des ├®v├®nements Suricata et NetBird. La r├¿gle Wazuh `100501` recherche une cha├«ne dans le journal Docker ; elle doit ├¬tre affin├®e pour un usage op├®rationnel. LÔÇÖemplacement du journal Docker d├®pend de lÔÇÖidentifiant du conteneur et doit ├¬tre revu apr├¿s une recr├®ation.
 
-## Licence et sources
-Code, documentation et schémas rédigés pour ce dépôt sous **MIT** ([LICENSE](LICENSE)). Les captures et marques des outils tiers restent sous leurs droits respectifs. Voir [docs/references.md](docs/references.md). La licence MIT a été retenue pour faciliter la réutilisation des exemples pédagogiques ; elle n'altère pas les licences des logiciels téléchargés.
+Le contr├┤le dÔÇÖacc├¿s a ├®t├® test├® avec la gestion NetBird h├®berg├®e. Cette configuration ne r├®pond donc pas ├á lÔÇÖexigence dÔÇÖun plan de contr├┤le enti├¿rement local. LÔÇÖarchitecture cible, le calendrier de migration et le budget sur 18 mois sont des propositions, non des d├®ploiements ou des devis valid├®s.
+
+Les logiciels et captures de tiers conservent leurs licences et droits respectifs. La licence MIT couvre seulement les fichiers originaux du d├®p├┤t. Les configurations reconstitu├®es ne remplacent pas les exports r├®els des VM.

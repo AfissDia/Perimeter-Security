@@ -35,3 +35,5 @@ sudo grep '"id":"100501"' /var/ossec/logs/alerts/alerts.json | tail -n 1 | cut -
 - Une sortie `active` de l'agent ne prouve pas son enrôlement : vérifier le Dashboard.
 - Les journaux Docker sont encapsulés et le chemin dépend du conteneur.
 - NetBird déconnecté sans passerelle pfSense active : le test ZTNA ne peut pas être rejoué hors ligne dans la configuration actuelle.
+
+Les tests indiqués comme réalisés correspondent aux observations du laboratoire initial. Ils ne constituent pas une validation automatique des fichiers de configuration reconstitués.

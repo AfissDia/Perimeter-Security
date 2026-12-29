@@ -1,10 +1,10 @@
-# Rapport technique — Projet 5 : refonte de la sécurité périmétrique d’AtlasCloud
+# Rapport technique : sécurité périmétrique AtlasCloud
 
-**La Plateforme_ — Master Cybersécurité · 2 novembre 2026**  
-**Type :** preuve de concept académique, documentation de réalisation et propositions d'architecture.
+**Cadre :** projet de groupe, La Plateforme_, octobre–novembre 2026.  
+**Objet :** mise en œuvre du laboratoire, tests réalisés et propositions d'architecture.
 
 ## 1. Contexte, objectifs et méthode
-AtlasCloud est une scale-up SaaS B2B de 250 salariés, en croissance de 60 % par an. La situation initiale du sujet comprend un pare-feu SonicWall vieillissant, un VPN SSL historique, des télétravailleurs ayant un accès VPN direct, l'absence de WAF et une segmentation cloud insuffisante. Dans ce contexte, un périmètre purement réseau n'offre plus une défense adaptée : les accès distants, les applications Web et la détection doivent être contrôlés ensemble.
+AtlasCloud est une scale-up SaaS B2B de 250 salariés, en croissance de 60 % par an. La situation initiale du sujet comprend un pare-feu SonicWall vieillissant, un VPN SSL historique, des télétravailleurs ayant un accès VPN direct, l'absence de WAF et une segmentation cloud insuffisante. Le projet associe donc filtrage réseau, contrôle des accès, protection Web et collecte d’événements.
 
 **Objectifs du projet :** (1) analyser les risques, (2) proposer une architecture cible NGFW/IDS/IPS/WAF/ZTNA et supervision, (3) organiser six phases de migration sans indisponibilité planifiée, (4) établir un budget sur 18 mois inférieur à 250 k€, (5) prouver au moins trois briques techniques sur un poste sans licences payantes quand c'est possible.
 
@@ -70,7 +70,7 @@ nmap -sS -Pn -p 21,22,53,80,443 192.168.100.1
 
 Dans `Services → Suricata → Alerts`, les alertes ICMP puis les événements **DROP** sont visibles pour `192.168.100.10 → 192.168.100.1`. Le ping a échoué pendant le test de blocage. Un scan réseau a également été réalisé ; aucune prétention de blocage exhaustif des signatures ET Open n'est faite.
 
-**Preuves :** `evidence/suricata-extraits-*.png` (issues du document de captures). **Non démontré :** arrivée d'un événement Suricata dans Wazuh.
+**Preuves :** [alertes IDS](evidence/suricata-ids-icmp.png) et [événements DROP en IPS](evidence/suricata-ips-drop.png). **Non démontré :** arrivée d’un événement Suricata dans Wazuh.
 
 ## 5. Protection Web — Nginx, ModSecurity et OWASP CRS
 
@@ -243,11 +243,11 @@ La cible doit distinguer le réseau physique, le cloud, les applications et les 
 
 **NIS2 :** la journalisation et la gouvernance des incidents doivent être traitées de façon proportionnée à l'assujettissement effectif de l'entité et au droit national applicable. Le PoC démontre l'audit WAF → Wazuh, mais pas encore la centralisation des trois briques ni une politique de conservation / intégrité probante complète.
 
-## 10. Démonstration et exploitation soutenance
+## 10. Vérification des résultats
 
-Démonstration proposée (moins de 10 minutes) : schéma → HTTP 200 → SQLi HTTP 403 → règles 942100/949110 → agent `001` → Threat Hunting `100501` → comparaison NetBird et Suricata en captures → limites.
+La chaîne WAF vers Wazuh se vérifie en comparant trois éléments : la réponse HTTP 403 du WAF, la présence de la règle CRS `942100` dans les journaux Docker, puis l’alerte `100501` associée à `p5-client-01` dans Wazuh Threat Hunting. Les captures correspondantes sont décrites dans [evidence/README.md](evidence/README.md).
 
-Pour éviter un échec en direct dû aux 16 Gio RAM et au stockage contraint, préparer des captures de secours, désactiver les applications Windows lourdes et **ne pas** démarrer les trois VM ensemble. Les captures sont indexées dans [evidence/README.md](evidence/README.md).
+Le poste de test ne disposait que de 16 Go de RAM et d'un espace disque Windows limité. La reproduction doit prévoir des phases distinctes si les trois VM ne peuvent pas fonctionner ensemble. La procédure est détaillée dans [docs/reproduction.md](docs/reproduction.md).
 
 ## 11. Limites et suite de travaux
 
@@ -266,4 +266,4 @@ Pour éviter un échec en direct dû aux 16 Gio RAM et au stockage contraint, pr
 - [Règles locales](config/)
 - [Captures](evidence/)
 
-**Conclusion :** le PoC valide une prévention/détection complémentaire via NGFW/IDS/IPS, WAF, ZTNA et SOC, avec une preuve mesurable d'une SQLi bloquée et centralisée dans Wazuh. Pour une architecture AtlasCloud exploitable sur 18 mois, les processus de migration, la gouvernance, l'audit multi-source et la gestion des identités restent à industrialiser.
+Les tests ont permis de vérifier le filtrage ICMP, le blocage d’une requête SQLi et sa remontée dans Wazuh, ainsi que l’application et la révocation d’une politique NetBird. Un déploiement d’entreprise demanderait notamment une gestion des identités autohébergée, la collecte de plusieurs sources et une procédure de migration testée.
