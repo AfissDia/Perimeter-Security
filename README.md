@@ -1,5 +1,13 @@
 # AtlasCloud | Sécurité périmétrique
 
+![pfSense](https://img.shields.io/badge/pfSense-Firewall-212121)
+![Suricata](https://img.shields.io/badge/Suricata-IDS%2FIPS-EF7622)
+![ModSecurity](https://img.shields.io/badge/ModSecurity-WAF-red)
+![OWASP](https://img.shields.io/badge/OWASP-CRS-blue)
+![NetBird](https://img.shields.io/badge/NetBird-ZTNA-FF6B35)
+![Wazuh](https://img.shields.io/badge/Wazuh-SIEM-1793D1)
+![Wireshark](https://img.shields.io/badge/Wireshark-Network_Analysis-1679A7)
+
 Projet de groupe réalisé à La Plateforme_ en 2026. Le laboratoire reproduit une partie du système d’information d’une entreprise SaaS fictive afin de tester le filtrage réseau, la protection des applications Web, les accès distants et la supervision des événements de sécurité.
 
 Les tests ont été menés dans VirtualBox, sur un poste de 16 Go de mémoire. Les différentes briques n’ont pas toutes fonctionné simultanément : pfSense et Suricata ont été testés dans une première phase, puis Ubuntu et Wazuh dans une seconde.
